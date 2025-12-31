@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Particle System & Music - Friend Edition 2026</title>
+    <style>
+        :root {
+            --glass-bg: rgba(20, 20, 20, 0.65);
+            --glass-border: rgba(255, 255, 255, 0.12);
+            --accent-gold: #F5E050;
+            --text-primary: rgba(255, 255, 255, 0.95);
+            --text-secondary: rgba(255, 255, 255, 0.55);
+            --ease-apple: cubic-bezier(0.25, 1, 0.5, 1);
+        }
+
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #000000; 
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            user-select: none;
+        }
+
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; z-index: 1; }
+
+        /* --- UI Container --- */
+        .ui-element {
+            transition: opacity 0.6s var(--ease-apple), transform 0.6s var(--ease-apple);
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Hidden State */
+        body.ui-hidden .ui-element {
+            opacity: 0;
+            transform: translateY(-20px);
+            pointer-events: none;
+        }
+        
+        /* --- Top Right Toolbar (Music + Toggle) --- */
+        .toolbar {
+            position: absolute;
+            top: 30px;
+            right: 30px;
+            display: flex;
+            gap: 12px;
+            z-index: 100;
+        }
+
+        .icon-btn {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            outline: none;
+        }
+
+        .icon-btn:hover { background: rgba(255, 255, 255, 0.2); transform: scale(1.05); }
+        .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
+
+        /* Music Button Specifics */
+        #music-btn {
+            width: auto;
+            padding: 0 20px;
+            border-radius: 22px;
+            font-size: 14px;
+            font-weight: 500;
+            letter-spacing: 0.3px;
+        }
+
+        #music-btn.playing {
+            background: rgba(255, 255, 255, 0.25);
+            border-color: rgba(255, 255, 255, 0.3);
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.1);
+        }
+
+        /* --- Status Panel --- */
+        #status-panel {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            padding: 16px;
+            background: var(--glass-bg);
+            backdrop-filter: blur(25px);
+            -webkit-backdrop-filter: blur(25px);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            width: 240px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+            z-index: 10;
+        }
+
+        h1 { margin: 0 0 8px 0; font-size: 20px; font-weight: 600; color: var(--text-primary); letter-spacing: -0.5px; }
+        p { margin: 0; font-size: 13px; color: var(--text-secondary); line-height: 1.6; }
+
+        #current-gesture {
+            display: inline-block;
+            margin-top: 12px;
+            font-size: 24px;
+            font-weight: 700;
+            background: linear-gradient(135deg, #fff, #a5a5a5);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* --- Video Preview --- */
+        #video-wrapper {
+            position: absolute;
+            bottom: 20px;
+            right: 20px;
+            width: 160px;
+            height: 120px;
+            border-radius: 24px;
+            overflow: hidden;
+            background: #111;
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            z-index: 10;
+            transform: scaleX(-1);
+            transition: opacity 0.6s var(--ease-apple), transform 0.6s var(--ease-apple);
+        }
+        
+        body.ui-hidden #video-wrapper {
+            transform: scaleX(-1) translateY(20px);
+        }
+
+        #input-video { width: 100%; height: 100%; object-fit: cover; opacity: 0.8; }
+
+        /* --- Loading Spinner --- */
+        #loading {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 20;
+            text-align: center;
+            color: var(--text-secondary);
+            font-size: 14px;
+            font-weight: 400;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+        .spinner {
+            width: 40px; height: 40px;
+            border: 3px solid rgba(255,255,255,0.1);
+            border-top-color: #fff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 16px auto;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+    </style>
+    
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <div id="loading">
+        <div class="spinner"></div>
+        <div>Initializing Neural Engine...</div>
+    </div>
+
+    <!-- Audio Element - Fixed URL -->
+    <audio id="bgMusic" loop preload="auto">
+        <source src="https://github.com/keatkeat0308/d/raw/refs/heads/main/Beauty%20and%20the%20beast.mp3" type="audio/mpeg">
+    </audio>
+
+    <!-- Toolbar: Music + Toggle -->
+    <div class="toolbar ui-element">
+        <button id="music-btn" class="icon-btn" title="Toggle Music">
+            <span>🎵 Play Music</span>
+        </button>
+
+        <div id="toggle-ui-btn" class="icon-btn" title="Toggle UI (Press 'H')">
+            <svg viewBox="0 0 24 24">
+                <path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"></path>
+            </svg>
+        </div>
+    </div>
+
+    <!-- Status Panel -->
+    <div id="status-panel" class="ui-element">
+        <h1>Hand Gestures</h1>
+        <div style="margin-top: 5px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.1);">
+            <p>✊ <strong>Fist</strong> &nbsp; Happy New Year</p>
+            <p>👍 <strong>Thumb</strong> &nbsp; Dear Friends</p>
+            <p>🖐 <strong>Palm</strong> &nbsp; Countdown</p>
+        </div>
+        <div id="current-gesture">Active</div>
+    </div>
+
+    <div id="video-wrapper" class="ui-element">
+        <video id="input-video"></video>
+    </div>
+
+    <div id="canvas-container"></div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- UI Logic ---
+        const toggleBtn = document.getElementById('toggle-ui-btn');
+        const musicBtn = document.getElementById('music-btn');
+        const bgMusic = document.getElementById('bgMusic');
+        const body = document.body;
+        
+        let isUiVisible = true;
+        let isMusicPlaying = false;
+
+        // Music Control
+        bgMusic.volume = 0.5;
+
+        function toggleMusic() {
+            if (isMusicPlaying) {
+                bgMusic.pause();
+                musicBtn.classList.remove('playing');
+                musicBtn.querySelector('span').innerText = '🎵 Play Music';
+                isMusicPlaying = false;
+            } else {
+                const playPromise = bgMusic.play();
+                if (playPromise !== undefined) {
+                    playPromise.then(_ => {
+                        musicBtn.classList.add('playing');
+                        musicBtn.querySelector('span').innerText = '⏸ Pause Music';
+                        isMusicPlaying = true;
+                    }).catch(error => {
+                        console.error("Autoplay prevented:", error);
+                        musicBtn.querySelector('span').innerText = '⚠️ Click to Enable';
+                    });
+                }
+            }
+        }
+
+        musicBtn.addEventListener('click', toggleMusic);
+
+        // Unlock audio on first interaction
+        window.addEventListener('click', () => {
+             if(!isMusicPlaying && musicBtn.innerText.includes('Enable')) toggleMusic(); 
+        }, { once: true });
+        window.addEventListener('touchstart', () => {
+             // Unlock mobile audio context
+             if(!isMusicPlaying && musicBtn.innerText.includes('Enable')) toggleMusic(); 
+        }, { once: true });
+
+
+        // UI Toggle Control
+        function toggleUI() {
+            isUiVisible = !isUiVisible;
+            if (isUiVisible) {
+                body.classList.remove('ui-hidden');
+                toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z"/></svg>';
+            } else {
+                body.classList.add('ui-hidden');
+                toggleBtn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 7c2.76 0 5 2.24 5 5 0 .65-.13 1.26-.36 1.83l2.92 2.92c1.51-1.26 2.7-2.89 3.43-4.75-1.73-4.39-6-7.5-11-7.5-1.4 0-2.74.25-3.98.7l2.16 2.16C10.74 7.13 11.35 7 12 7zM2 4.27l2.28 2.28.46.46C3.08 8.3 1.78 10.02 1 12c1.73 4.39 6 7.5 11 7.5 1.55 0 3.03-.3 4.38-.84l.42.42L19.73 22 21 20.73 3.27 3 2 4.27zM7.53 9.8l1.55 1.55c-.05.21-.08.43-.08.65 0 1.66 1.34 3 3 3 .22 0 .44-.03.65-.08l1.55 1.55c-.67.33-1.41.53-2.2.53-2.76 0-5-2.24-5-5 0-.79.2-1.53.53-2.2zm4.31-.78l3.15 3.15.02-.16c0-1.66-1.34-3-3-3l-.17.01z"/></svg>';
+            }
+        }
+
+        toggleBtn.addEventListener('click', toggleUI);
+        window.addEventListener('keydown', (e) => {
+            if(e.key.toLowerCase() === 'h') toggleUI();
+        });
+
+
+        // --- Configuration ---
+        const CONFIG = {
+            particleCount: 5000, // Increased from 1500 to prevent text cutoff
+            baseSize: 5.0,
+            sizeVariation: 1.5,
+            smoothness: 0.15, // Lower is smoother
+            scatterRadius: 300,
+            colorTech: '#ffcc00',
+            colorGold: '#ffcc00',
+            colorRed: '#ff3333',
+            isEndingMode: false
+        };
+
+        // --- System Variables ---
+        let scene, camera, renderer, particles;
+        let geometry, material;
+        let targetPositions = [];
+        let currentPositions = [];
+        let velocities = [];
+        let colors = [];
+        let particleExtras = [];
+        
+        let textPixelCount = 0;
+        let lastText = "";
+        let time = 0;
+        
+        const mouse = new THREE.Vector2(9999, 9999);
+
+        // --- Init ---
+        function init() {
+            const container = document.getElementById('canvas-container');
+
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x000000, 0.003);
+
+            camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 2000);
+            camera.position.set(0, 0, 100);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "high-performance" });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            container.appendChild(renderer.domElement);
+
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 0.5;
+            controls.enableZoom = true;
+            controls.maxDistance = 500;
+            controls.minDistance = 20;
+
+            createParticles();
+            
+            updateText("HELLO\nFRIENDS");
+
+            window.addEventListener('resize', onResize);
+            document.addEventListener('mousemove', onMouseMove);
+            
+            animate();
+        }
+
+        // --- Particle Core ---
+        function createParticles() {
+            geometry = new THREE.BufferGeometry();
+            
+            const posArray = new Float32Array(CONFIG.particleCount * 3);
+            const colorArray = new Float32Array(CONFIG.particleCount * 3);
+            const sizeArray = new Float32Array(CONFIG.particleCount); // pSize
+
+            const techColor = new THREE.Color(CONFIG.colorTech);
+
+            for (let i = 0; i < CONFIG.particleCount; i++) {
+                const x = (Math.random() - 0.5) * CONFIG.scatterRadius * 2;
+                const y = (Math.random() - 0.5) * CONFIG.scatterRadius * 2;
+                const z = (Math.random() - 0.5) * CONFIG.scatterRadius;
+
+                posArray[i*3] = x;
+                posArray[i*3+1] = y;
+                posArray[i*3+2] = z;
+
+                currentPositions.push({x, y, z});
+                targetPositions.push({x, y, z});
+                velocities.push({x:0, y:0, z:0});
+                
+                colorArray[i*3] = techColor.r;
+                colorArray[i*3+1] = techColor.g;
+                colorArray[i*3+2] = techColor.b;
+
+                // Random size variation (0.1 to 1.0)
+                const baseS = 0.2 + Math.random() * 0.8;
+                sizeArray[i] = baseS;
+
+                particleExtras.push({
+                    baseSize: baseS,
+                    life: 0,
+                    maxLife: 0,
+                    isFirework: true,
+                    vx: 0, vy: 0, vz: 0
+                });
+            }
+
+            geometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colorArray, 3));
+            // Renamed to pSize to avoid conflict with uniform 'size' inside PointsMaterial
+            geometry.setAttribute('pSize', new THREE.BufferAttribute(sizeArray, 1));
+
+            const texture = createSoftGlowTexture();
+
+            material = new THREE.PointsMaterial({
+                size: CONFIG.baseSize,
+                map: texture,
+                vertexColors: true,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false,
+                transparent: true,
+                opacity: 0.85,
+                sizeAttenuation: true
+            });
+
+            // Patch shader to use our custom size attribute for variation
+            material.onBeforeCompile = (shader) => {
+                shader.vertexShader = 'attribute float pSize;\n' + shader.vertexShader;
+                shader.vertexShader = shader.vertexShader.replace(
+                    'gl_PointSize = size;',
+                    'gl_PointSize = size * pSize;'
+                );
+            };
+
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+        }
+
+        function createSoftGlowTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            
+            const grad = ctx.createRadialGradient(32,32,0,32,32,32);
+            grad.addColorStop(0, 'rgba(255,255,255,1)');
+            grad.addColorStop(0.2, 'rgba(255,255,255,0.8)');
+            grad.addColorStop(0.5, 'rgba(255,255,255,0.2)');
+            grad.addColorStop(1, 'rgba(0,0,0,0)');
+            
+            ctx.fillStyle = grad;
+            ctx.fillRect(0,0,64,64);
+            
+            const tex = new THREE.CanvasTexture(canvas);
+            return tex;
+        }
+
+        // --- Text Generation ---
+        function updateText(text) {
+            if (text === lastText) return;
+            lastText = text;
+            
+            CONFIG.isEndingMode = text.includes("HAPPY") || text.includes("2026");
+
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            
+            const width = 400; // Increased resolution
+            const height = 200;
+            canvas.width = width;
+            canvas.height = height;
+            
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, width, height);
+            
+            // Smarter font sizing
+            let fontSize = 100;
+            if (text.length > 8) fontSize = 60;
+            if (text.includes('\n')) fontSize = 50;
+            
+            ctx.font = `bold ${fontSize}px "Arial", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = '#fff';
+            
+            if (text.includes('\n')) {
+                const lines = text.split('\n');
+                ctx.fillText(lines[0], width/2, height/2 - fontSize*0.55);
+                ctx.fillText(lines[1], width/2, height/2 + fontSize*0.55);
+            } else {
+                ctx.fillText(text, width/2, height/2);
+            }
+
+            const data = ctx.getImageData(0, 0, width, height).data;
+            const validPoints = [];
+            
+            // Adjust step based on density
+            const step = 2; 
+            for(let y=0; y<height; y+=step) {
+                for(let x=0; x<width; x+=step) {
+                    if(data[(y*width+x)*4] > 128) {
+                        validPoints.push({
+                            x: (x - width/2) * 0.4, // Scale down to world units
+                            y: -(y - height/2) * 0.4
+                        });
+                    }
+                }
+            }
+            
+            textPixelCount = validPoints.length;
+            // console.log(`Text generated: ${text}, points: ${textPixelCount}, limit: ${CONFIG.particleCount}`);
+
+            for(let i=0; i<CONFIG.particleCount; i++) {
+                const extras = particleExtras[i];
+                
+                if(i < textPixelCount) {
+                    extras.isFirework = false;
+                    targetPositions[i] = {
+                        x: validPoints[i].x,
+                        y: validPoints[i].y,
+                        z: 0
+                    };
+                } else {
+                    extras.isFirework = true;
+                    if(!CONFIG.isEndingMode) {
+                        // Ambient floating state
+                        targetPositions[i] = {
+                            x: (Math.random()-0.5) * CONFIG.scatterRadius,
+                            y: (Math.random()-0.5) * CONFIG.scatterRadius * 0.6,
+                            z: (Math.random()-0.5) * 50
+                        };
+                    }
+                }
+            }
+        }
+
+        // --- Animation Loop ---
+        function animate() {
+            requestAnimationFrame(animate);
+            time += 0.015;
+
+            const positions = geometry.attributes.position.array;
+            const colorsAttr = geometry.attributes.color.array;
+            
+            const cTech = new THREE.Color(CONFIG.colorTech);
+            const cGold = new THREE.Color(CONFIG.colorGold);
+            const cRed = new THREE.Color(CONFIG.colorRed);
+
+            for(let i=0; i<CONFIG.particleCount; i++) {
+                const idx = i*3;
+                const extras = particleExtras[i];
+                const current = currentPositions[i];
+                
+                // --- Text Forming Mode ---
+                if (!extras.isFirework) {
+                    const target = targetPositions[i];
+                    
+                    let breathing = 0;
+                    if(CONFIG.isEndingMode) {
+                        breathing = Math.sin(time * 3 + current.x * 0.1) * 0.5;
+                    }
+
+                    // Mouse Interaction
+                    let dx = mouse.x - current.x;
+                    let dy = mouse.y - current.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    let forceX = 0, forceY = 0;
+                    
+                    if(dist < 30) {
+                        const force = (30 - dist) / 30;
+                        forceX = -dx * force * 0.5;
+                        forceY = -dy * force * 0.5;
+                    }
+
+                    const tx = target.x + forceX;
+                    const ty = target.y + forceY + breathing;
+                    const tz = target.z;
+
+                    velocities[i].x += (tx - current.x) * CONFIG.smoothness;
+                    velocities[i].y += (ty - current.y) * CONFIG.smoothness;
+                    velocities[i].z += (tz - current.z) * CONFIG.smoothness;
+
+                    velocities[i].x *= 0.85; 
+                    velocities[i].y *= 0.85;
+                    velocities[i].z *= 0.85;
+
+                    current.x += velocities[i].x;
+                    current.y += velocities[i].y;
+                    current.z += velocities[i].z;
+
+                    let targetColor = CONFIG.isEndingMode ? cGold : cTech;
+                    
+                    colorsAttr[idx] += (targetColor.r - colorsAttr[idx]) * 0.05;
+                    colorsAttr[idx+1] += (targetColor.g - colorsAttr[idx+1]) * 0.05;
+                    colorsAttr[idx+2] += (targetColor.b - colorsAttr[idx+2]) * 0.05;
+
+                } 
+                // --- Ambient / Fireworks Mode ---
+                else {
+                    if (CONFIG.isEndingMode) {
+                        // Fireworks Logic
+                        if (extras.life <= 0) {
+                            extras.life = 1.5 + Math.random();
+                            // Reset to center area for explosion
+                            current.x = (Math.random()-0.5) * 60;
+                            current.y = (Math.random()-0.5) * 40;
+                            current.z = (Math.random()-0.5) * 30;
+                            
+                            const theta = Math.random() * Math.PI * 2;
+                            const phi = Math.random() * Math.PI;
+                            const speed = 0.3 + Math.random() * 0.9;
+                            
+                            extras.vx = speed * Math.sin(phi) * Math.cos(theta);
+                            extras.vy = speed * Math.sin(phi) * Math.sin(theta);
+                            extras.vz = speed * Math.cos(phi);
+
+                            const isGold = Math.random() > 0.3;
+                            const fc = isGold ? cGold : cRed;
+                            colorsAttr[idx] = fc.r; colorsAttr[idx+1] = fc.g; colorsAttr[idx+2] = fc.b;
+                        }
+
+                        current.x += extras.vx;
+                        current.y += extras.vy;
+                        current.z += extras.vz;
+                        
+                        extras.vy -= 0.015; // Gravity
+                        extras.vx *= 0.96; // Drag
+                        extras.vy *= 0.96;
+                        extras.vz *= 0.96;
+                        
+                        extras.life -= 0.02;
+                        
+                        if(extras.life < 0.5) {
+                            colorsAttr[idx] *= 0.9;
+                            colorsAttr[idx+1] *= 0.9;
+                            colorsAttr[idx+2] *= 0.9;
+                        }
+
+                    } else {
+                        // Ambient Float
+                        const target = targetPositions[i];
+                        current.x += (target.x - current.x) * 0.01;
+                        current.y += (target.y - current.y) * 0.01;
+                        current.z += (target.z - current.z) * 0.01;
+                        
+                        current.y += Math.sin(time * 0.5 + i) * 0.03;
+                        
+                        colorsAttr[idx] += (cTech.r * 0.4 - colorsAttr[idx]) * 0.05;
+                        colorsAttr[idx+1] += (cTech.g * 0.4 - colorsAttr[idx+1]) * 0.05;
+                        colorsAttr[idx+2] += (cTech.b * 0.4 - colorsAttr[idx+2]) * 0.05;
+                    }
+                }
+
+                positions[idx] = current.x;
+                positions[idx+1] = current.y;
+                positions[idx+2] = current.z;
+            }
+
+            geometry.attributes.position.needsUpdate = true;
+            geometry.attributes.color.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        function onMouseMove(event) {
+            mouse.x = (event.clientX / window.innerWidth) * 200 - 100; // Adjusted for new camera Z
+            mouse.y = -(event.clientY / window.innerHeight) * 100 + 50;
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // --- Vision Recognition ---
+        function initComputerVision() {
+            const videoElement = document.getElementById('input-video');
+            const gestureDisplay = document.getElementById('current-gesture');
+            const loadingScreen = document.getElementById('loading');
+
+            const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
+            
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 1,
+                minDetectionConfidence: 0.6,
+                minTrackingConfidence: 0.5
+            });
+
+            hands.onResults(results => {
+                if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                    const landmarks = results.multiHandLandmarks[0];
+                    const gesture = analyzeGesture(landmarks);
+                    
+                    gestureDisplay.innerText = gesture.name;
+                    
+                    if (gesture.isEndingMode) {
+                        gestureDisplay.style.background = "linear-gradient(135deg, #ffd700, #ffaa00)";
+                        gestureDisplay.style.webkitBackgroundClip = "text";
+                        gestureDisplay.style.webkitTextFillColor = "transparent";
+                    } else {
+                        gestureDisplay.style.background = "linear-gradient(135deg, #fff, #a5a5a5)";
+                        gestureDisplay.style.webkitBackgroundClip = "text";
+                        gestureDisplay.style.webkitTextFillColor = "transparent";
+                    }
+
+                    updateText(gesture.text);
+                }
+            });
+
+            const cameraUtils = new Camera(videoElement, {
+                onFrame: async () => await hands.send({image: videoElement}),
+                width: 320,
+                height: 240
+            });
+            
+            cameraUtils.start()
+                .then(() => {
+                    loadingScreen.style.opacity = '0';
+                    setTimeout(() => loadingScreen.style.display = 'none', 500);
+                })
+                .catch(e => {
+                    console.error(e);
+                    loadingScreen.innerText = "Camera access denied. Please allow camera access.";
+                });
+        }
+
+        function analyzeGesture(landmarks) {
+            const fingers = [8, 12, 16, 20];
+            const pips = [6, 10, 14, 18];
+            const wrist = landmarks[0];
+            
+            let extendedCount = 0;
+            for (let i = 0; i < 4; i++) {
+                // Simplified distance check for extension
+                if (dist(landmarks[fingers[i]], wrist) > dist(landmarks[pips[i]], wrist) + 0.03) {
+                    extendedCount++;
+                }
+            }
+
+            const thumbTip = landmarks[4];
+            const pinkyMcp = landmarks[17];
+            const thumbMcp = landmarks[2];
+            
+            // Thumb check
+            let thumbExtended = dist(thumbTip, pinkyMcp) > dist(thumbMcp, pinkyMcp) + 0.05;
+
+            const count = extendedCount + (thumbExtended ? 1 : 0);
+
+            // 1. Thumbs Up -> DEAR FRIENDS
+            if (thumbExtended && extendedCount === 0) 
+                return { name: "DEAR FRIENDS", text: "DEAR\nFRIENDS", isEndingMode: false };
+            
+            // 2. Fist -> HAPPY NEW YEAR (Gold Fireworks)
+            // Condition: 0 fingers extended
+            if (count === 0) 
+                return { name: "Happy New Year", text: "HAPPY\n2026", isEndingMode: true };
+            
+            // 3. Countdown
+            if (count === 5) return { name: "Countdown: 5", text: "5", isEndingMode: false };
+            if (count === 4) return { name: "Countdown: 4", text: "4", isEndingMode: false };
+            if (count === 3) return { name: "Countdown: 3", text: "3", isEndingMode: false };
+            if (count === 2) return { name: "Countdown: 2", text: "2", isEndingMode: false };
+            if (count === 1) return { name: "Countdown: 1", text: "1", isEndingMode: false };
+
+            // Default
+            return { name: "Active", text: lastText, isEndingMode: CONFIG.isEndingMode };
+        }
+
+        function dist(p1, p2) {
+            return Math.sqrt(Math.pow(p1.x - p2.x, 2) + Math.pow(p1.y - p2.y, 2));
+        }
+
+        init();
+        initComputerVision();
+
+    </script>
+</body>
+</html>
